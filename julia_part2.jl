@@ -167,3 +167,179 @@ results_df = DataFrame(
 )
 
 CSV.write("ek_results.csv", results_df)
+
+#E loss calculations with our results
+E_loss = U .- Ek .- E_spin
+
+#
+#E_k^(cm) + E_k^(s) = (1 + spin_factor) * Ek
+total_kin_factor = 1.0 + spin_factor
+
+#spin factor partial derivatives
+denom_spin = r_ball^2 - (w / 2)^2
+dspin_drball = (2.0 / 5.0) * (-2.0 * r_ball * (w / 2)^2) / (denom_spin^2)
+dspin_dw     = (2.0 / 5.0) * (r_ball^2 * (w / 2.0)) / (denom_spin^2)
+
+#E_loss partial derivatives
+dEloss_dM      = g .* h_b .- (g / (4 * h_s)) .* total_kin_factor .* D_sq_avg
+dEloss_dhb     = M .* g
+dEloss_dhs     = (M * g / (4 * h_s^2)) .* total_kin_factor .* D_sq_avg
+dEloss_dDsq    = -k * total_kin_factor
+dEloss_drball  = -Ek .* dspin_drball
+dEloss_dw      = -Ek .* dspin_dw
+
+#E_loss uncertainties
+delta_E_loss = sqrt.(
+    (dEloss_dM .* delta_M).^2 .+
+    (dEloss_dhb .* delta_h_b).^2 .+
+    (dEloss_dhs * delta_h_s).^2 .+
+    (dEloss_dDsq .* delta_D_sq).^2 .+
+    (dEloss_drball .* delta_r_ball).^2 .+
+    (dEloss_dw .* delta_w).^2
+)
+
+
+E_loss_over_U = E_loss ./ U
+E_loss_over_U_pct = E_loss_over_U .* 100.0
+
+kin_ratio_term = D_sq_avg .* total_kin_factor ./ (4.0 * h_s .* h_b)
+
+#partial derivatives
+df_dDsq   = -total_kin_factor ./ (4.0 * h_s .* h_b)
+df_dhs    = kin_ratio_term ./ h_s
+df_dhb    = kin_ratio_term ./ h_b
+df_drball = -(D_sq_avg .* dspin_drball) ./ (4.0 * h_s .* h_b)
+df_dw     = -(D_sq_avg .* dspin_dw) ./ (4.0 * h_s .* h_b)
+
+#total E_loss/U uncertainty
+delta_E_loss_over_U = sqrt.(
+    (df_dDsq .* delta_D_sq).^2 .+
+    (df_dhs .* delta_h_s).^2 .+
+    (df_dhb .* delta_h_b).^2 .+
+    (df_drball .* delta_r_ball).^2 .+
+    (df_dw .* delta_w).^2
+)
+delta_E_loss_over_U_pct = delta_E_loss_over_U .* 100.0
+
+#printing results for analysis
+println("\nh_b [m]  |  E_loss [J] ± err [J]    |  E_loss/U [%] ± err [%]")
+println("-"^72)
+for i in 1:n_rows
+    println(@sprintf("%.4f   |  %.6f ± %.6f   |  %.2f ± %.2f",
+        h_b[i], E_loss[i], delta_E_loss[i], E_loss_over_U_pct[i], delta_E_loss_over_U_pct[i]))
+end
+
+# Plot E_loss vs U with horizontal and vertical error bars
+p3 = scatter(
+    U,
+    E_loss,
+    xerror = delta_U,
+    yerror = delta_E_loss,
+    label  = "Experimental E_loss",
+    xlabel = "U [J]",
+    ylabel = "E_loss [J]",
+    title  = "Energy Loss E_loss vs Potential Energy U",
+    legend = :topleft,
+    markersize = 3,
+    markerstrokewidth = 0.5,
+    msc = :black,
+    color = :dodgerblue,
+    grid = true,
+    dpi = 300,
+)
+
+display(p3)
+savefig(p3, joinpath(@__DIR__, "E_loss_vs_U.png"))
+
+# Ground-referenced potential energy for Week 2: height = h_s + h_b (h_s = 0.225 m)
+U_total_w2 = M .* g .* (h_s .+ h_b)
+delta_U_total_w2 = sqrt.(
+    (g .* (h_s .+ h_b) .* delta_M).^2 .+
+    (M * g * delta_h_b)^2 .+
+    (M * g * delta_h_s)^2
+)
+
+# Week 3 results (U in [J], Eloss/U dimensionless -> converted to [%])
+U_w3 = [0.061956036, 0.06521688, 0.066847302, 0.068477724, 0.071738568]
+Eloss_over_U_w3 = [0.01328947368, 0.0766875, 0.02317073171, 0.03053571429, 0.1686363636]
+Eloss_over_U_w3_pct = Eloss_over_U_w3 .* 100.0
+
+# Statistical y-error on E_loss [J] from delta_h_samples_m (already in [m])
+delta_h_samples_m = [
+    [0.048, 0.053],                      # 380 cm
+    [0.100, 0.651, 0.240, 0.236],        # 400 cm
+    [0.110, 0.090, 0.050, 0.130],        # 410 cm
+    [0.116, 0.118, 0.176, 0.103],        # 420 cm
+    [2.218, 0.230, 0.250, 0.270, 0.112], # 440 cm
+]
+heights_cm_w3 = [380, 400, 410, 420, 440]
+
+delta_Eloss_w3_stat = [
+    M * g * (std(s) / sqrt(length(s))) for s in delta_h_samples_m
+]
+
+delta_Eloss_over_U_w3 = delta_Eloss_w3_stat ./ U_w3
+delta_Eloss_over_U_w3_pct = delta_Eloss_over_U_w3 .* 100.0
+
+println("\nWeek 3 Uncertainties:")
+println("Height | dE_loss [J] | d(E_loss/U) [frac] | d(E_loss/U) [%]")
+println("-"^62)
+for i in eachindex(heights_cm_w3)
+    println(@sprintf("%4d   | %.8f  | %.6f           | %.2f%%",
+        heights_cm_w3[i], delta_Eloss_w3_stat[i], delta_Eloss_over_U_w3[i], delta_Eloss_over_U_w3_pct[i]))
+end
+
+#E_loss/U [%] vs U
+p_ratio_combined = scatter(
+    U_total_w2,
+    E_loss_over_U_pct,
+    xerror = delta_U_total_w2,
+    yerror = delta_E_loss_over_U_pct,
+    label  = "Week 2 (U = Mg(h_s + h_b))",
+    xlabel = "U [J] (table reference: h_s + h_b)",
+    ylabel = "E_loss / U [%]",
+    title  = "E_loss / U vs Potential Energy U (Weeks 2 & 3)",
+    legend = :topright,
+    markersize = 3,
+    markerstrokewidth = 0.5,
+    msc = :black,
+    color = :dodgerblue,
+    grid = true,
+    dpi = 300,
+)
+
+scatter!(
+    p_ratio_combined,
+    U_w3,
+    Eloss_over_U_w3_pct,
+    yerror = delta_Eloss_over_U_w3_pct,
+    label  = "Week 3 (U from table)",
+    markersize = 3,
+    markerstrokewidth = 0.6,
+    msc = :black,
+    color = :crimson,
+)
+
+display(p_ratio_combined)
+savefig(p_ratio_combined, joinpath(@__DIR__, "E_loss_over_U_vs_U_combined.png"))
+
+p_w2_ratio = scatter(
+    U,
+    E_loss_over_U_pct,
+    xerror = delta_U,
+    yerror = delta_E_loss_over_U_pct,
+    label  = "Week 2 Experimental E_loss / U [%]",
+    xlabel = "Potential Energy U = M g h_b [J]",
+    ylabel = "E_loss / U [%]",
+    title  = "Week 2: E_loss / U [%] vs Potential Energy U",
+    legend = :topright,
+    markersize = 4,
+    markerstrokewidth = 0.6,
+    msc = :black,
+    color = :dodgerblue,
+    grid = true,
+    dpi = 300,
+)
+
+display(p_w2_ratio)
+savefig(p_w2_ratio, joinpath(@__DIR__, "week2_Eloss_over_U_vs_U.png"))
