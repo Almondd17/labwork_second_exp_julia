@@ -229,7 +229,7 @@ for i in 1:n_rows
         h_b[i], E_loss[i], delta_E_loss[i], E_loss_over_U_pct[i], delta_E_loss_over_U_pct[i]))
 end
 
-# Plot E_loss vs U with horizontal and vertical error bars
+#E_loss vs U
 p3 = scatter(
     U,
     E_loss,
@@ -251,7 +251,7 @@ p3 = scatter(
 display(p3)
 savefig(p3, joinpath(@__DIR__, "E_loss_vs_U.png"))
 
-# Ground-referenced potential energy for Week 2: height = h_s + h_b (h_s = 0.225 m)
+#table referenced potential energy for Week 2 (h_s + h_b)
 U_total_w2 = M .* g .* (h_s .+ h_b)
 delta_U_total_w2 = sqrt.(
     (g .* (h_s .+ h_b) .* delta_M).^2 .+
@@ -259,44 +259,89 @@ delta_U_total_w2 = sqrt.(
     (M * g * delta_h_s)^2
 )
 
-# Week 3 results (U in [J], Eloss/U dimensionless -> converted to [%])
-U_w3 = [0.061956036, 0.06521688, 0.066847302, 0.068477724, 0.071738568]
-Eloss_over_U_w3 = [0.01328947368, 0.0766875, 0.02317073171, 0.03053571429, 0.1686363636]
+#week 3 heights in mm converted to meters
+heights_mm_w3 = [380.0, 400.0, 410.0, 420.0, 440.0]
+hs_w3_m = heights_mm_w3 ./ 1000.0
+U_w3 = M .* g .* hs_w3_m
+
+#Tracker delta_h values (calibrated with 1 unit = 100 mm = 0.1 m)
+delta_h_samples_m = [
+    [0.048, 0.053] ./ 10.0,                      #380mm
+    [0.100, 0.651, 0.240, 0.236] ./ 10.0,        #400mm
+    [0.110, 0.090, 0.050, 0.130] ./ 10.0,        #410mm
+    [0.116, 0.118, 0.176, 0.103] ./ 10.0,        #420mm
+    [2.218, 0.230, 0.250, 0.270, 0.112] ./ 10.0, #440mm
+]
+
+#mean delta_h in meters and E_loss/U
+mean_dh_w3 = [mean(s) for s in delta_h_samples_m]
+Eloss_over_U_w3 = mean_dh_w3 ./ hs_w3_m
 Eloss_over_U_w3_pct = Eloss_over_U_w3 .* 100.0
 
-# Statistical y-error on E_loss [J] from delta_h_samples_m (already in [m])
-delta_h_samples_m = [
-    [0.048, 0.053],                      # 380 cm
-    [0.100, 0.651, 0.240, 0.236],        # 400 cm
-    [0.110, 0.090, 0.050, 0.130],        # 410 cm
-    [0.116, 0.118, 0.176, 0.103],        # 420 cm
-    [2.218, 0.230, 0.250, 0.270, 0.112], # 440 cm
-]
-heights_cm_w3 = [380, 400, 410, 420, 440]
+#uncertainties SEM
+delta_dh_w3 = [std(s) / sqrt(length(s)) for s in delta_h_samples_m]
 
-delta_Eloss_w3_stat = [
-    M * g * (std(s) / sqrt(length(s))) for s in delta_h_samples_m
-]
-
-delta_Eloss_over_U_w3 = delta_Eloss_w3_stat ./ U_w3
+delta_Eloss_over_U_w3 = Eloss_over_U_w3 .* sqrt.(
+    (delta_dh_w3 ./ mean_dh_w3).^2 .+ (delta_h_s ./ hs_w3_m).^2
+)
 delta_Eloss_over_U_w3_pct = delta_Eloss_over_U_w3 .* 100.0
 
-println("\nWeek 3 Uncertainties:")
-println("Height | dE_loss [J] | d(E_loss/U) [frac] | d(E_loss/U) [%]")
+delta_U_w3 = sqrt.(
+    (g .* hs_w3_m .* delta_M).^2 .+
+    (M * g * delta_h_s)^2
+)
+
+delta_Eloss_w3 = M .* g .* delta_dh_w3
+
+println("\nWeek 3 Results & Uncertainties:")
+println("Height [mm] | dE_loss [J] | E_loss/U [%] ± d(E_loss/U) [%]")
 println("-"^62)
-for i in eachindex(heights_cm_w3)
-    println(@sprintf("%4d   | %.8f  | %.6f           | %.2f%%",
-        heights_cm_w3[i], delta_Eloss_w3_stat[i], delta_Eloss_over_U_w3[i], delta_Eloss_over_U_w3_pct[i]))
+for i in eachindex(heights_mm_w3)
+    println(@sprintf("%11.0f | %.6f    | %6.2f%% ± %5.2f%%",
+        heights_mm_w3[i], delta_Eloss_w3[i], Eloss_over_U_w3_pct[i], delta_Eloss_over_U_w3_pct[i]))
 end
 
-#E_loss/U [%] vs U
+#table referenced E_loss/U and uncertainty for Week 2: U_total = M * g * (h_s + h_b)
+E_loss_over_U_total_w2 = E_loss ./ U_total_w2
+E_loss_over_U_total_w2_pct = E_loss_over_U_total_w2 .* 100.0
+
+H_w2 = h_s .+ h_b
+A_w2 = total_kin_factor .* D_sq_avg ./ (4.0 * h_s)
+
+df_new_dDsq   = -(total_kin_factor ./ (4.0 * h_s)) ./ H_w2
+df_new_dhb    = (H_w2 .- (h_b .- A_w2)) ./ (H_w2 .^ 2)
+df_new_dhs    = ((A_w2 ./ h_s) .* H_w2 .- (h_b .- A_w2)) ./ (H_w2 .^ 2)
+df_new_drball = -(D_sq_avg .* dspin_drball ./ (4.0 * h_s)) ./ H_w2
+df_new_dw     = -(D_sq_avg .* dspin_dw ./ (4.0 * h_s)) ./ H_w2
+
+delta_E_loss_over_U_total_w2 = sqrt.(
+    (df_new_dDsq .* delta_D_sq).^2 .+
+    (df_new_dhs .* delta_h_s).^2 .+
+    (df_new_dhb .* delta_h_b).^2 .+
+    (df_new_drball .* delta_r_ball).^2 .+
+    (df_new_dw .* delta_w).^2
+)
+delta_E_loss_over_U_total_w2_pct = delta_E_loss_over_U_total_w2 .* 100.0
+
+println("\nWeek 2 Ground-Referenced Results (U_total = Mg(h_s + h_b)):")
+println("h_b [m]  | U_total [J] ± err [J] | E_loss/U_total [%] ± err [%]")
+println("-"^66)
+for i in 1:n_rows
+    println(@sprintf("%.4f   | %.6f ± %.6f   | %6.2f%% ± %5.2f%%",
+        h_b[i], U_total_w2[i], delta_U_total_w2[i],
+        E_loss_over_U_total_w2_pct[i], delta_E_loss_over_U_total_w2_pct[i]))
+end
+println(@sprintf("\nMean Week 2 (ground-referenced): %.2f%% ± %.2f%%",
+    mean(E_loss_over_U_total_w2_pct), mean(delta_E_loss_over_U_total_w2_pct)))
+
+#E_loss/U vs U (weeks 2 & 3)
 p_ratio_combined = scatter(
     U_total_w2,
-    E_loss_over_U_pct,
+    E_loss_over_U_total_w2_pct,
     xerror = delta_U_total_w2,
-    yerror = delta_E_loss_over_U_pct,
+    yerror = delta_E_loss_over_U_total_w2_pct,
     label  = "Week 2 (U = Mg(h_s + h_b))",
-    xlabel = "U [J] (table reference: h_s + h_b)",
+    xlabel = "Initial Potential Energy U [J]",
     ylabel = "E_loss / U [%]",
     title  = "E_loss / U vs Potential Energy U (Weeks 2 & 3)",
     legend = :topright,
@@ -312,8 +357,9 @@ scatter!(
     p_ratio_combined,
     U_w3,
     Eloss_over_U_w3_pct,
+    xerror = delta_U_w3,
     yerror = delta_Eloss_over_U_w3_pct,
-    label  = "Week 3 (U from table)",
+    label  = "Week 3 (U = Mgh)",
     markersize = 3,
     markerstrokewidth = 0.6,
     msc = :black,
