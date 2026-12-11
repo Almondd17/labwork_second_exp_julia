@@ -251,14 +251,6 @@ p3 = scatter(
 display(p3)
 savefig(p3, joinpath(@__DIR__, "E_loss_vs_U.png"))
 
-#table referenced potential energy for Week 2 (h_s + h_b)
-U_total_w2 = M .* g .* (h_s .+ h_b)
-delta_U_total_w2 = sqrt.(
-    (g .* (h_s .+ h_b) .* delta_M).^2 .+
-    (M * g * delta_h_b)^2 .+
-    (M * g * delta_h_s)^2
-)
-
 #week 3 heights in mm converted to meters
 heights_mm_w3 = [380.0, 400.0, 410.0, 420.0, 440.0]
 hs_w3_m = heights_mm_w3 ./ 1000.0
@@ -278,8 +270,9 @@ mean_dh_w3 = [mean(s) for s in delta_h_samples_m]
 Eloss_over_U_w3 = mean_dh_w3 ./ hs_w3_m
 Eloss_over_U_w3_pct = Eloss_over_U_w3 .* 100.0
 
-#uncertainties SEM
-delta_dh_w3 = [std(s) / sqrt(length(s)) for s in delta_h_samples_m]
+#uncertainties: combine ruler error (0.0005 m) and SEM
+sem_w3 = [std(s) / sqrt(length(s)) for s in delta_h_samples_m]
+delta_dh_w3 = sqrt.(0.0005^2 .+ sem_w3.^2)
 
 delta_Eloss_over_U_w3 = Eloss_over_U_w3 .* sqrt.(
     (delta_dh_w3 ./ mean_dh_w3).^2 .+ (delta_h_s ./ hs_w3_m).^2
@@ -293,7 +286,7 @@ delta_U_w3 = sqrt.(
 
 delta_Eloss_w3 = M .* g .* delta_dh_w3
 
-println("\nWeek 3 Results & Uncertainties:")
+println("\nWeek 3 Results & Uncertainties (All Data):")
 println("Height [mm] | dE_loss [J] | E_loss/U [%] ± d(E_loss/U) [%]")
 println("-"^62)
 for i in eachindex(heights_mm_w3)
@@ -301,52 +294,34 @@ for i in eachindex(heights_mm_w3)
         heights_mm_w3[i], delta_Eloss_w3[i], Eloss_over_U_w3_pct[i], delta_Eloss_over_U_w3_pct[i]))
 end
 
-#table referenced E_loss/U and uncertainty for Week 2: U_total = M * g * (h_s + h_b)
-E_loss_over_U_total_w2 = E_loss ./ U_total_w2
-E_loss_over_U_total_w2_pct = E_loss_over_U_total_w2 .* 100.0
+mean_w3_pct = mean(Eloss_over_U_w3_pct)
+err_mean_w3_pct = sqrt(sum(delta_Eloss_over_U_w3_pct .^ 2)) / length(delta_Eloss_over_U_w3_pct)
+println(@sprintf("\nMean Week 3 (All Data): %.2f%% ± %.2f%%", mean_w3_pct, err_mean_w3_pct))
 
-H_w2 = h_s .+ h_b
-A_w2 = total_kin_factor .* D_sq_avg ./ (4.0 * h_s)
-
-df_new_dDsq   = -(total_kin_factor ./ (4.0 * h_s)) ./ H_w2
-df_new_dhb    = (H_w2 .- (h_b .- A_w2)) ./ (H_w2 .^ 2)
-df_new_dhs    = ((A_w2 ./ h_s) .* H_w2 .- (h_b .- A_w2)) ./ (H_w2 .^ 2)
-df_new_drball = -(D_sq_avg .* dspin_drball ./ (4.0 * h_s)) ./ H_w2
-df_new_dw     = -(D_sq_avg .* dspin_dw ./ (4.0 * h_s)) ./ H_w2
-
-delta_E_loss_over_U_total_w2 = sqrt.(
-    (df_new_dDsq .* delta_D_sq).^2 .+
-    (df_new_dhs .* delta_h_s).^2 .+
-    (df_new_dhb .* delta_h_b).^2 .+
-    (df_new_drball .* delta_r_ball).^2 .+
-    (df_new_dw .* delta_w).^2
+#combined Graph E_loss [J] vs Table-Referenced U [J]
+#week 2 potential energy relative to the table
+U_total_w2 = M .* g .* (h_s .+ h_b)
+delta_U_total_w2 = sqrt.(
+    (g .* (h_s .+ h_b) .* delta_M).^2 .+
+    (M * g * delta_h_b)^2 .+
+    (M * g * delta_h_s)^2
 )
-delta_E_loss_over_U_total_w2_pct = delta_E_loss_over_U_total_w2 .* 100.0
 
-println("\nWeek 2 Ground-Referenced Results (U_total = Mg(h_s + h_b)):")
-println("h_b [m]  | U_total [J] ± err [J] | E_loss/U_total [%] ± err [%]")
-println("-"^66)
-for i in 1:n_rows
-    println(@sprintf("%.4f   | %.6f ± %.6f   | %6.2f%% ± %5.2f%%",
-        h_b[i], U_total_w2[i], delta_U_total_w2[i],
-        E_loss_over_U_total_w2_pct[i], delta_E_loss_over_U_total_w2_pct[i]))
-end
-println(@sprintf("\nMean Week 2 (ground-referenced): %.2f%% ± %.2f%%",
-    mean(E_loss_over_U_total_w2_pct), mean(delta_E_loss_over_U_total_w2_pct)))
+#week 3 energy loss in Joules: Eloss = M * g * <delta_h>
+Eloss_w3 = M .* g .* mean_dh_w3
 
-#E_loss/U vs U (weeks 2 & 3)
-p_ratio_combined = scatter(
+p_eloss_combined = scatter(
     U_total_w2,
-    E_loss_over_U_total_w2_pct,
+    E_loss,
     xerror = delta_U_total_w2,
-    yerror = delta_E_loss_over_U_total_w2_pct,
-    label  = "Week 2 (U = Mg(h_s + h_b))",
-    xlabel = "Initial Potential Energy U [J]",
-    ylabel = "E_loss / U [%]",
-    title  = "E_loss / U vs Potential Energy U (Weeks 2 & 3)",
-    legend = :topright,
-    markersize = 3,
-    markerstrokewidth = 0.5,
+    yerror = delta_E_loss,
+    label  = "Week 2 (U = M g (h_s + h_b))",
+    xlabel = "Table-Referenced Potential Energy U [J]",
+    ylabel = "Energy Loss E_loss [J]",
+    title  = "Energy Loss E_loss [J] vs Potential Energy U [J] (Weeks 2 & 3)",
+    legend = :topleft,
+    markersize = 4,
+    markerstrokewidth = 0.6,
     msc = :black,
     color = :dodgerblue,
     grid = true,
@@ -354,28 +329,29 @@ p_ratio_combined = scatter(
 )
 
 scatter!(
-    p_ratio_combined,
+    p_eloss_combined,
     U_w3,
-    Eloss_over_U_w3_pct,
+    Eloss_w3,
     xerror = delta_U_w3,
-    yerror = delta_Eloss_over_U_w3_pct,
-    label  = "Week 3 (U = Mgh)",
-    markersize = 3,
+    yerror = delta_Eloss_w3,
+    label  = "Week 3 (U = M g h_s)",
+    markersize = 4,
     markerstrokewidth = 0.6,
     msc = :black,
     color = :crimson,
 )
 
-display(p_ratio_combined)
-savefig(p_ratio_combined, joinpath(@__DIR__, "E_loss_over_U_vs_U_combined.png"))
+display(p_eloss_combined)
+savefig(p_eloss_combined, joinpath(@__DIR__, "E_loss_vs_U_combined.png"))
 
+#week 2 E_loss/U vs U (track reference plane: U = M*g*h_b)
 p_w2_ratio = scatter(
     U,
     E_loss_over_U_pct,
     xerror = delta_U,
     yerror = delta_E_loss_over_U_pct,
-    label  = "Week 2 Experimental E_loss / U [%]",
-    xlabel = "Potential Energy U = M g h_b [J]",
+    label  = "Week 2 (U = M g h_b)",
+    xlabel = "Initial Potential Energy U = M g h_b [J]",
     ylabel = "E_loss / U [%]",
     title  = "Week 2: E_loss / U [%] vs Potential Energy U",
     legend = :topright,
@@ -389,3 +365,26 @@ p_w2_ratio = scatter(
 
 display(p_w2_ratio)
 savefig(p_w2_ratio, joinpath(@__DIR__, "week2_Eloss_over_U_vs_U.png"))
+
+#week 3 E_loss/U vs U (table reference plane: U = M*g*h_s)
+p_w3_ratio = scatter(
+    U_w3,
+    Eloss_over_U_w3_pct,
+    xerror = delta_U_w3,
+    yerror = delta_Eloss_over_U_w3_pct,
+    label  = "Week 3 (U = M g h_s)",
+    xlabel = "Initial Potential Energy U = M g h_s [J]",
+    ylabel = "E_loss / U [%]",
+    title  = "Week 3: E_loss / U [%] vs Potential Energy U",
+    legend = :topleft,
+    markersize = 4,
+    markerstrokewidth = 0.6,
+    msc = :black,
+    color = :crimson,
+    grid = true,
+    dpi = 300,
+)
+
+display(p_w3_ratio)
+savefig(p_w3_ratio, joinpath(@__DIR__, "week3_Eloss_over_U_vs_U.png"))
+
